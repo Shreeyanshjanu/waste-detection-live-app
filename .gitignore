@@ -69,3 +69,4 @@ frontend/.flutter-plugins-dependencies
 
 # Dataset — too large
 dataset/
+.env

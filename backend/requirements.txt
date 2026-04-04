@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+python-multipart
+ultralytics
+pillow
+sqlalchemy
+python-jose
+passlib
+bcrypt==4.0.1
+psycopg2-binary
+face_recognition
+cmake
+dlib
+numpy
+gdown

@@ -87,12 +87,19 @@ class ApiService {
 
   // ─── Register With Face Only ───────────────────────────
   static Future<Map<String, dynamic>> registerFace(
-    String username,
+    String firstName,
+    String lastName,
+    String phone,
     File imageFile,
   ) async {
     final request = http.MultipartRequest(
       'POST',
-      Uri.parse('${Constants.baseUrl}/face/register-face?username=$username'),
+      Uri.parse(
+        '${Constants.baseUrl}/face/register-face'
+        '?first_name=$firstName'
+        '&last_name=$lastName'
+        '&phone=$phone',
+      ),
     );
     request.files.add(
       await http.MultipartFile.fromPath('file', imageFile.path),
@@ -113,6 +120,10 @@ class ApiService {
     );
     final response = await request.send();
     final body = await response.stream.bytesToString();
-    return jsonDecode(body);
+    final data = jsonDecode(body);
+
+    // ─── Critical: add status code to response ─────────
+    data['status_code'] = response.statusCode;
+    return data;
   }
 }

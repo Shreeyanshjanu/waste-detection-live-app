@@ -12,11 +12,11 @@ def get_points(
     db: Session = Depends(get_db)
 ):
     return {
-        "username"    : current_user.username,
+        "username"    : f"{current_user.first_name} {current_user.last_name}",
+        "phone"       : current_user.phone,
         "total_points": current_user.total_points
     }
 
-# ─── ENDPOINT 2: Get Scan History ─────────────────────────
 @router.get("/history")
 def get_history(
     current_user: User = Depends(get_current_user),
@@ -38,7 +38,7 @@ def get_history(
     ]
 
     return {
-        "username"    : current_user.username,
+        "username"    : f"{current_user.first_name} {current_user.last_name}",
         "total_points": current_user.total_points,
         "total_scans" : len(history),
         "history"     : history

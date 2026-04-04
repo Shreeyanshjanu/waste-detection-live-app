@@ -17,7 +17,10 @@ class _FaceRegisterScreenState extends State<FaceRegisterScreen> {
   File? _capturedImage;
   String _message = '';
   final ImagePicker _picker = ImagePicker();
-  final _usernameController = TextEditingController();
+
+  final _firstNameController = TextEditingController();
+  final _lastNameController  = TextEditingController();
+  final _phoneController     = TextEditingController();
 
   Future<void> _captureFace() async {
     final photo = await _picker.pickImage(
@@ -34,12 +37,21 @@ class _FaceRegisterScreenState extends State<FaceRegisterScreen> {
   }
 
   Future<void> _registerFace() async {
-    if (_capturedImage == null) {
-      setState(() => _message = 'Please take a selfie first');
+    // Validate fields
+    if (_firstNameController.text.trim().isEmpty) {
+      setState(() => _message = 'Please enter your first name');
       return;
     }
-    if (_usernameController.text.trim().isEmpty) {
-      setState(() => _message = 'Please enter a username');
+    if (_lastNameController.text.trim().isEmpty) {
+      setState(() => _message = 'Please enter your last name');
+      return;
+    }
+    if (_phoneController.text.trim().length < 10) {
+      setState(() => _message = 'Please enter a valid phone number');
+      return;
+    }
+    if (_capturedImage == null) {
+      setState(() => _message = 'Please take a selfie');
       return;
     }
 
@@ -49,7 +61,9 @@ class _FaceRegisterScreenState extends State<FaceRegisterScreen> {
     });
 
     final result = await ApiService.registerFace(
-      _usernameController.text.trim(),
+      _firstNameController.text.trim(),
+      _lastNameController.text.trim(),
+      _phoneController.text.trim(),
       _capturedImage!,
     );
 
@@ -84,48 +98,91 @@ class _FaceRegisterScreenState extends State<FaceRegisterScreen> {
         ),
         automaticallyImplyLeading: false,
       ),
-      body: Padding(
+      body: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
+            const SizedBox(height: 16),
             const Text(
-              'New here! Enter a username and take a selfie',
+              'Welcome! Please fill in your details',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 16, color: Colors.grey),
             ),
             const SizedBox(height: 24),
 
             // ─── Face Preview ──────────────────────────
-            Container(
-              width: 160,
-              height: 160,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: Colors.green, width: 3),
-                color: Colors.white,
-              ),
-              child: _capturedImage != null
-                  ? ClipOval(
-                      child: Image.file(
-                        _capturedImage!,
-                        fit: BoxFit.cover,
+            GestureDetector(
+              onTap: _captureFace,
+              child: Container(
+                width: 140,
+                height: 140,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.green, width: 3),
+                  color: Colors.white,
+                ),
+                child: _capturedImage != null
+                    ? ClipOval(
+                        child: Image.file(
+                          _capturedImage!,
+                          fit: BoxFit.cover,
+                        ),
+                      )
+                    : const Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.camera_alt, size: 40, color: Colors.green),
+                          SizedBox(height: 4),
+                          Text(
+                            'Take Selfie',
+                            style: TextStyle(
+                              color: Colors.green,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
                       ),
-                    )
-                  : const Icon(
-                      Icons.face,
-                      size: 60,
-                      color: Colors.green,
-                    ),
+              ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
 
-            // ─── Username Field ────────────────────────
+            // ─── First Name ────────────────────────────
             TextField(
-              controller: _usernameController,
+              controller: _firstNameController,
               decoration: InputDecoration(
-                labelText: 'Choose a username',
+                labelText: 'First Name',
                 prefixIcon: const Icon(Icons.person),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                filled: true,
+                fillColor: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // ─── Last Name ─────────────────────────────
+            TextField(
+              controller: _lastNameController,
+              decoration: InputDecoration(
+                labelText: 'Last Name',
+                prefixIcon: const Icon(Icons.person_outline),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                filled: true,
+                fillColor: Colors.white,
+              ),
+            ),
+            const SizedBox(height: 12),
+
+            // ─── Phone Number ──────────────────────────
+            TextField(
+              controller: _phoneController,
+              keyboardType: TextInputType.phone,
+              decoration: InputDecoration(
+                labelText: 'Phone Number',
+                prefixIcon: const Icon(Icons.phone),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
                 ),
@@ -140,55 +197,33 @@ class _FaceRegisterScreenState extends State<FaceRegisterScreen> {
               Text(
                 _message,
                 style: const TextStyle(color: Colors.red),
+                textAlign: TextAlign.center,
               ),
             const SizedBox(height: 8),
 
-            // ─── Selfie Button ─────────────────────────
+            // ─── Register Button ───────────────────────
             SizedBox(
               width: double.infinity,
-              height: 50,
-              child: ElevatedButton.icon(
-                onPressed: _captureFace,
-                icon: const Icon(Icons.camera_alt, color: Colors.white),
-                label: const Text(
-                  'Take Selfie',
-                  style: TextStyle(fontSize: 18, color: Colors.white),
-                ),
+              height: 55,
+              child: ElevatedButton(
+                onPressed: _isLoading ? null : _registerFace,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.green,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
+                child: _isLoading
+                    ? const CircularProgressIndicator(color: Colors.white)
+                    : const Text(
+                        'Create Account',
+                        style: TextStyle(
+                          fontSize: 18,
+                          color: Colors.white,
+                        ),
+                      ),
               ),
             ),
-            const SizedBox(height: 12),
-
-            // ─── Register Button ───────────────────────
-            if (_capturedImage != null)
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: ElevatedButton.icon(
-                  onPressed: _isLoading ? null : _registerFace,
-                  icon: const Icon(Icons.check, color: Colors.white),
-                  label: _isLoading
-                      ? const CircularProgressIndicator(color: Colors.white)
-                      : const Text(
-                          'Create Account',
-                          style: TextStyle(
-                            fontSize: 18,
-                            color: Colors.white,
-                          ),
-                        ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green[700],
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                  ),
-                ),
-              ),
           ],
         ),
       ),

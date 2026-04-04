@@ -1,24 +1,46 @@
-from fastapi import APIRouter, HTTPException, UploadFile, File
+from fastapi import APIRouter, HTTPException, UploadFile, File, Depends
 from sqlalchemy.orm import Session
-from fastapi import Depends
 from database import get_db, User
 from routers.auth import create_token
 import face_recognition
 import numpy as np
 import json
 import io
+from PIL import Image as PILImage, ImageOps
 from pydantic import BaseModel
+from typing import Optional
 
 router = APIRouter(prefix="/face", tags=["Face Authentication"])
 
 # ─── Helper: image bytes to face encoding ─────────────────
 def get_face_encoding(image_bytes: bytes):
-    image = face_recognition.load_image_file(
-        io.BytesIO(image_bytes)
+    pil_image = PILImage.open(io.BytesIO(image_bytes))
+    pil_image = ImageOps.exif_transpose(pil_image)
+    pil_image = pil_image.convert('RGB')
+
+    max_width = 1200
+    if pil_image.width > max_width:
+        ratio = max_width / pil_image.width
+        new_height = int(pil_image.height * ratio)
+        pil_image = pil_image.resize(
+            (max_width, new_height),
+            PILImage.LANCZOS
+        )
+
+    image_array = np.array(pil_image)
+    face_locations = face_recognition.face_locations(
+        image_array,
+        model="hog",
+        number_of_times_to_upsample=2
     )
-    encodings = face_recognition.face_encodings(image)
+
+    if len(face_locations) == 0:
+        return None
+
+    encodings = face_recognition.face_encodings(image_array, face_locations)
     if len(encodings) == 0:
         return None
+
     return encodings[0]
 
 # ─── ENDPOINT 1: Face Login ───────────────────────────────
@@ -47,38 +69,44 @@ async def face_login(
         )[0]
 
         if distance < 0.5:
-            token = create_token(user.username)
+            token = create_token(user.phone)
             return {
                 "access_token": token,
                 "token_type"  : "bearer",
-                "username"    : user.username,
+                "username"    : f"{user.first_name} {user.last_name}",
+                "phone"       : user.phone,
                 "confidence"  : f"{(1 - distance) * 100:.2f}%"
             }
 
-    # No match → new user
     raise HTTPException(
         status_code=404,
         detail="Face not recognized. Please register."
     )
 
-# ─── ENDPOINT 2: Register With Face Only ──────────────────
+# ─── ENDPOINT 2: Register With Face ───────────────────────
 class RegisterInput(BaseModel):
-    username: str
+    first_name: str
+    last_name:  str
+    phone:      str
+    email:      Optional[str] = None
 
 @router.post("/register-face")
 async def register_face(
-    username: str,
+    first_name: str,
+    last_name:  str,
+    phone:      str,
+    email:      Optional[str] = None,
     file: UploadFile = File(...),
     db: Session = Depends(get_db)
 ):
-    # Check username taken
+    # Check phone already registered
     existing = db.query(User).filter(
-        User.username == username
+        User.phone == phone
     ).first()
     if existing:
         raise HTTPException(
             status_code=400,
-            detail="Username already taken"
+            detail="Phone number already registered"
         )
 
     image_bytes = await file.read()
@@ -90,20 +118,22 @@ async def register_face(
             detail="No face detected. Please try again."
         )
 
-    # Create user with face encoding
     new_user = User(
-        username=username,
-        total_points=0,
-        face_encoding=json.dumps(encoding.tolist())
+        first_name    = first_name,
+        last_name     = last_name,
+        phone         = phone,
+        email         = email,
+        total_points  = 0,
+        face_encoding = json.dumps(encoding.tolist())
     )
     db.add(new_user)
     db.commit()
 
-    # Return token immediately after registration
-    token = create_token(username)
+    token = create_token(phone)
     return {
         "access_token": token,
         "token_type"  : "bearer",
-        "username"    : username,
+        "username"    : f"{first_name} {last_name}",
+        "phone"       : phone,
         "message"     : "Registered successfully ✅"
     }

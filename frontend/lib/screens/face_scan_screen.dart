@@ -48,8 +48,9 @@ class _FaceScanScreenState extends State<FaceScanScreen> {
       }
 
       final result = await ApiService.faceLogin(File(photo.path));
+      final statusCode = result['status_code'] ?? 0;
 
-      if (result.containsKey('access_token')) {
+      if (statusCode == 200 && result.containsKey('access_token')) {
         // ─── Known user → go home ──────────────────
         await ApiService.saveToken(result['access_token']);
         final prefs = await SharedPreferences.getInstance();
@@ -61,21 +62,16 @@ class _FaceScanScreenState extends State<FaceScanScreen> {
             MaterialPageRoute(builder: (_) => const HomeScreen()),
           );
         }
-      }
-    } catch (e) {
-      final error = e.toString();
-
-      if (error.contains('404')) {
+      } else if (statusCode == 404) {
         // ─── Unknown face → go to register ────────
         if (mounted) {
           Navigator.pushReplacement(
             context,
-            MaterialPageRoute(
-              builder: (_) => const FaceRegisterScreen(),
-            ),
+            MaterialPageRoute(builder: (_) => const FaceRegisterScreen()),
           );
         }
-      } else if (error.contains('400')) {
+      } else if (statusCode == 400) {
+        // ─── No face detected ──────────────────────
         setState(() {
           _isScanning = false;
           _errorMessage = 'No face detected. Try again.';
@@ -84,10 +80,16 @@ class _FaceScanScreenState extends State<FaceScanScreen> {
       } else {
         setState(() {
           _isScanning = false;
-          _errorMessage = 'Cannot connect to server';
+          _errorMessage = result['detail'] ?? 'Something went wrong';
           _message = 'Try again';
         });
       }
+    } catch (e) {
+      setState(() {
+        _isScanning = false;
+        _errorMessage = 'Cannot connect to server';
+        _message = 'Try again';
+      });
     }
   }
 
@@ -108,9 +110,7 @@ class _FaceScanScreenState extends State<FaceScanScreen> {
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
-                  _isScanning
-                      ? Icons.face_retouching_natural
-                      : Icons.face,
+                  _isScanning ? Icons.face_retouching_natural : Icons.face,
                   size: 80,
                   color: Colors.white,
                 ),
@@ -146,10 +146,7 @@ class _FaceScanScreenState extends State<FaceScanScreen> {
                     icon: const Icon(Icons.camera_alt, color: Colors.white),
                     label: const Text(
                       'Scan Again',
-                      style: TextStyle(
-                        fontSize: 18,
-                        color: Colors.white,
-                      ),
+                      style: TextStyle(fontSize: 18, color: Colors.white),
                     ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.green,

@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'screens/home_screen.dart';
 import 'screens/face_scan_screen.dart';
+import 'screens/home_screen.dart';
+
 void main() {
   runApp(const MyApp());
 }
@@ -23,25 +24,20 @@ class MyApp extends StatelessWidget {
   }
 }
 
-// ─── Checks if user is already logged in ──────────────────
-class AuthWrapper extends StatefulWidget {
+class AuthWrapper extends StatelessWidget {
   const AuthWrapper({super.key});
 
-  @override
-  State<AuthWrapper> createState() => _AuthWrapperState();
-}
-
-class _AuthWrapperState extends State<AuthWrapper> {
   @override
   Widget build(BuildContext context) {
     return FutureBuilder<SharedPreferences>(
       future: SharedPreferences.getInstance(),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
-          return const CircularProgressIndicator();
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
         }
         final token = snapshot.data!.getString('token');
-        // If token exists go to home, else go to login
         if (token != null) {
           return const HomeScreen();
         }

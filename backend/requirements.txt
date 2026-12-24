@@ -1,15 +1,20 @@
-fastapi
-uvicorn
-python-multipart
-ultralytics
-pillow
-sqlalchemy
-python-jose
-passlib
-bcrypt==4.0.1
-psycopg2-binary
-face_recognition
-cmake
-dlib
-numpy
-gdown
+--extra-index-url https://download.pytorch.org/whl/cpu
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+python-dotenv>=1.0
+pydantic[email]>=2.7
+sqlalchemy>=2.0
+psycopg2-binary>=2.9
+python-jose[cryptography]>=3.3
+pillow>=10
+numpy<2.3
+torch
+torchvision
+ultralytics>=8.3
+gdown>=5
+# face_recognition: prebuilt dlib wheel avoids a long C++ build on Render.
+# face-recognition itself is installed with --no-deps (see render.yaml) so it doesn't pull source dlib.
+dlib-bin>=19.24
+face_recognition_models>=0.3.0
+setuptools<81

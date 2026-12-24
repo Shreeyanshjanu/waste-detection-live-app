@@ -31,7 +31,7 @@ class Settings:
         self.jwt_algorithm = "HS256"
         self.token_expire_minutes = int(os.environ.get("TOKEN_EXPIRE_MINUTES", "60"))
 
-        self.model_path = Path(os.environ.get("MODEL_PATH", BASE_DIR / "models" / "best.pt"))
+        self.model_path = Path(os.environ.get("MODEL_PATH", BASE_DIR / "models" / "best.onnx"))
         self.model_file_id = os.environ.get("MODEL_FILE_ID", "")
         self.face_match_threshold = float(os.environ.get("FACE_MATCH_THRESHOLD", "0.5"))
         self.max_upload_mb = int(os.environ.get("MAX_UPLOAD_MB", "8"))

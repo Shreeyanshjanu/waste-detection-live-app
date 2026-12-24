@@ -80,3 +80,4 @@ backups/
 *.jpeg
 *.png
 !backend/models/best.pt
+!backend/models/best.onnx

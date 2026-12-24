@@ -19,6 +19,8 @@ class Settings:
         url = os.environ.get("DATABASE_URL", f"sqlite:///{BASE_DIR / 'dev.db'}")
         if url.startswith("postgres://"):
             url = url.replace("postgres://", "postgresql://", 1)
+        if url.startswith("postgresql://"):  # SQLAlchemy 2.1 defaults to psycopg3; we ship psycopg2
+            url = url.replace("postgresql://", "postgresql+psycopg2://", 1)
         self.database_url: str = url
 
         self.jwt_secret: str = os.environ.get("JWT_SECRET", "")

@@ -53,7 +53,7 @@ __pycache__/
 backend/waste.db
 
 # Model — too large for GitHub
-backend/models/best.pt
+
 
 # Debug files
 backend/debug_face.jpg
@@ -70,3 +70,14 @@ frontend/.flutter-plugins-dependencies
 # Dataset — too large
 dataset/
 .env
+# Secrets & local data
+**/.env
+streamlit_app/.streamlit/secrets.toml
+backups/
+*.db
+*.sqlite
+*.jpg
+*.jpeg
+*.png
+!backend/models/best.pt
+!backend/models/best.onnx

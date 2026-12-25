@@ -1,139 +1,99 @@
-from fastapi import APIRouter, HTTPException, UploadFile, File, Depends
+"""Face registration, face login and face re-enrolment."""
+import logging
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from database import get_db, User
-from routers.auth import create_token
-import face_recognition
-import numpy as np
-import json
-import io
-from PIL import Image as PILImage, ImageOps
-from pydantic import BaseModel
-from typing import Optional
+
+from core.config import get_settings
+from core.database import FaceEmbedding, User, get_db
+from core.images import read_image
+from core.security import create_token, get_current_user
+from schemas import AuthOut, UserOut, clean_name, clean_phone
+from services.face import FaceError, best_match, extract_embedding
 
 router = APIRouter(prefix="/face", tags=["Face Authentication"])
+log = logging.getLogger(__name__)
 
-# ─── Helper: image bytes to face encoding ─────────────────
-def get_face_encoding(image_bytes: bytes):
-    pil_image = PILImage.open(io.BytesIO(image_bytes))
-    pil_image = ImageOps.exif_transpose(pil_image)
-    pil_image = pil_image.convert('RGB')
 
-    max_width = 1200
-    if pil_image.width > max_width:
-        ratio = max_width / pil_image.width
-        new_height = int(pil_image.height * ratio)
-        pil_image = pil_image.resize(
-            (max_width, new_height),
-            PILImage.LANCZOS
-        )
+async def _embedding_from_upload(file: UploadFile) -> list[float]:
+    img = await read_image(file)
+    try:
+        return await run_in_threadpool(extract_embedding, img)
+    except FaceError as e:
+        raise HTTPException(422, str(e))
 
-    image_array = np.array(pil_image)
-    face_locations = face_recognition.face_locations(
-        image_array,
-        model="hog",
-        number_of_times_to_upsample=2
-    )
 
-    if len(face_locations) == 0:
-        return None
+def _find_match(db: Session, embedding: list[float], exclude_user: int | None = None):
+    rows = db.execute(select(FaceEmbedding.user_id, FaceEmbedding.embedding)).all()
+    cands = [(uid, emb) for uid, emb in rows if uid != exclude_user]
+    return best_match(embedding, cands, get_settings().face_match_threshold)
 
-    encodings = face_recognition.face_encodings(image_array, face_locations)
-    if len(encodings) == 0:
-        return None
 
-    return encodings[0]
-
-# ─── ENDPOINT 1: Face Login ───────────────────────────────
-@router.post("/face-login")
-async def face_login(
-    file: UploadFile = File(...),
-    db: Session = Depends(get_db)
-):
-    image_bytes = await file.read()
-    unknown_encoding = get_face_encoding(image_bytes)
-
-    if unknown_encoding is None:
-        raise HTTPException(
-            status_code=400,
-            detail="No face detected. Please try again."
-        )
-
-    users = db.query(User).filter(
-        User.face_encoding != None
-    ).all()
-
-    for user in users:
-        known_encoding = np.array(json.loads(user.face_encoding))
-        distance = face_recognition.face_distance(
-            [known_encoding], unknown_encoding
-        )[0]
-
-        if distance < 0.5:
-            token = create_token(user.phone)
-            return {
-                "access_token": token,
-                "token_type"  : "bearer",
-                "username"    : f"{user.first_name} {user.last_name}",
-                "phone"       : user.phone,
-                "confidence"  : f"{(1 - distance) * 100:.2f}%"
-            }
-
-    raise HTTPException(
-        status_code=404,
-        detail="Face not recognized. Please register."
-    )
-
-# ─── ENDPOINT 2: Register With Face ───────────────────────
-class RegisterInput(BaseModel):
-    first_name: str
-    last_name:  str
-    phone:      str
-    email:      Optional[str] = None
-
-@router.post("/register-face")
+@router.post("/register", response_model=AuthOut, status_code=201)
 async def register_face(
-    first_name: str,
-    last_name:  str,
-    phone:      str,
-    email:      Optional[str] = None,
+    first_name: str = Form(...),
+    last_name: str = Form(...),
+    phone: str = Form(...),
+    email: str | None = Form(None),
     file: UploadFile = File(...),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
 ):
-    # Check phone already registered
-    existing = db.query(User).filter(
-        User.phone == phone
-    ).first()
-    if existing:
-        raise HTTPException(
-            status_code=400,
-            detail="Phone number already registered"
-        )
+    try:
+        first_name, last_name, phone = clean_name(first_name), clean_name(last_name), clean_phone(phone)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    email = (email or "").strip() or None
 
-    image_bytes = await file.read()
-    encoding = get_face_encoding(image_bytes)
+    if db.scalar(select(User.id).where(User.phone == phone)):
+        raise HTTPException(409, "Phone number already registered")
 
-    if encoding is None:
-        raise HTTPException(
-            status_code=400,
-            detail="No face detected. Please try again."
-        )
+    embedding = await _embedding_from_upload(file)
+    if _find_match(db, embedding):
+        raise HTTPException(409, "This face is already registered. Please log in instead.")
 
-    new_user = User(
-        first_name    = first_name,
-        last_name     = last_name,
-        phone         = phone,
-        email         = email,
-        total_points  = 0,
-        face_encoding = json.dumps(encoding.tolist())
-    )
-    db.add(new_user)
+    user = User(first_name=first_name, last_name=last_name, phone=phone, email=email)
+    user.face = FaceEmbedding(embedding=embedding)
+    db.add(user)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Phone number already registered")
+    db.refresh(user)
+    log.info("Registered user id=%s", user.id)
+    return AuthOut(access_token=create_token(user.id), user=UserOut.model_validate(user),
+                   message="Registered successfully")
+
+
+@router.post("/login", response_model=AuthOut)
+async def face_login(file: UploadFile = File(...), db: Session = Depends(get_db)):
+    embedding = await _embedding_from_upload(file)
+    match = _find_match(db, embedding)
+    if match is None:
+        log.info("Face login: no match")
+        raise HTTPException(404, "Face not recognized. Please register.")
+    user_id, distance = match
+    user = db.get(User, user_id)
+    log.info("Face login success user id=%s distance=%.3f", user_id, distance)
+    return AuthOut(access_token=create_token(user.id), user=UserOut.model_validate(user),
+                   confidence=round((1 - distance) * 100, 2), message="Welcome back")
+
+
+@router.put("/me", response_model=UserOut)
+async def update_face(file: UploadFile = File(...), user: User = Depends(get_current_user),
+                      db: Session = Depends(get_db)):
+    """Re-enrol the logged-in user's face."""
+    embedding = await _embedding_from_upload(file)
+    other = _find_match(db, embedding, exclude_user=user.id)
+    if other:
+        raise HTTPException(409, "This face belongs to another registered user.")
+    if user.face:
+        user.face.embedding = embedding
+    else:
+        user.face = FaceEmbedding(embedding=embedding)
     db.commit()
-
-    token = create_token(phone)
-    return {
-        "access_token": token,
-        "token_type"  : "bearer",
-        "username"    : f"{first_name} {last_name}",
-        "phone"       : phone,
-        "message"     : "Registered successfully ✅"
-    }
+    log.info("Face updated for user id=%s", user.id)
+    return user

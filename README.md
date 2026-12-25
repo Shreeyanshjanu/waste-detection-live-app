@@ -139,7 +139,6 @@ backend/              FastAPI app (entry point: main.py)
 streamlit_app/        Streamlit frontend (entry point: app.py)
 supabase/migrations/  SQL schema
 tests/                API and UI tests
-WasteDetection/       model training pipeline
 ```
 
 ## 💻 Run locally
